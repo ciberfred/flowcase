@@ -1,4 +1,4 @@
-# 4. location / -> web:5000
+# 4. location / -> authentik:9000
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
