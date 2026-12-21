@@ -32,6 +32,9 @@
                         <label for="remember">Remember me</label>
                     </div>
                     <button class="button-1-full">Sign in</button>
+                    {% if oidc_enabled %}
+                        <a class="button-1-full" href="/auth/oidc/login" style="display:block; text-align:center; margin-top:10px; text-decoration:none;">{{ oidc_button_label }}</a>
+                    {% endif %}
                     {% if error %}
                         <div class="error-message">
                             {{ error }}
