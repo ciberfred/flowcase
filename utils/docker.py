@@ -2,26 +2,30 @@ import re
 import os
 import docker
 from utils.logger import log
+from utils.k8s import create_pod_app, delete_pod_app
 from __init__ import __version__
 
 docker_client = None
+ink8s = os.getenv("IN_K8S", False)
 
 def init_docker():
 	global docker_client
-	
+
+	if ink8s:
+		return None
 	if docker_client is not None:
 		return docker_client
-		
+
 	try:
-		docker_client = docker.DockerClient(base_url=os.getenv("DOCKER_HOST"))
+		docker_client = docker.DockerClient(base_url=os.getenv("DOCKER_HOST", "unix:///var/run/docker.sock"))
 		docker_client.ping()
 
 		ensure_default_network()
 
 		return docker_client
-		
+
 	except Exception as e:
-		print(f"Docker connection failed: {str(e)}")
+		print(f"ERROR: Docker init failed: {str(e)}")
 		docker_client = None
 		return None
 
@@ -30,9 +34,12 @@ def is_docker_available():
 	return docker_client is not None
 
 def get_docker_version():
+	global ink8s
 	"""Return Docker version or error message if not available"""
+	if ink8s:
+		return "No Docker all managed thru k8s pod"
 	if not docker_client:
-		return "Docker not available"
+		return f"Docker not available {docker_client}"
 	
 	try:
 		return docker_client.version()["Version"]
@@ -131,7 +138,11 @@ def cleanup_containers(app=None):
 		print(f"Error in container cleanup: {str(e)}")
 
 def remove_instance_runtime(instance_id):
+	global ink8s
 	"""Remove an instance's container and nginx config. Does not touch the database row."""
+	if ink8s:
+		delete_pod_app(f"flowcase_generated_{instance_id}")
+		return
 	if docker_client:
 		try:
 			docker_client.containers.get(f"flowcase_generated_{instance_id}").remove(force=True)
@@ -147,7 +158,11 @@ def remove_instance_runtime(instance_id):
 		log("ERROR", f"Error removing nginx config for instance {instance_id}: {str(e)}")
 
 def pull_images():
+	global ink8s
 	"""Pull all required docker images for Flowcase"""
+	if ink8s:
+		print("No pull image in k8s")
+		return
 	if not docker_client:
 		print("No Docker client available, skipping image pull")
 		return
@@ -210,7 +225,11 @@ def pull_images():
 		log("ERROR", f"Error in pull_images: {str(e)}")
 
 def check_image_exists(registry, image_name):
+	global ink8s
 	"""Check if a Docker image exists locally"""
+	if ink8s:
+		print("in k8s no check image be done (always ok)")
+		return True
 	if not docker_client:
 		return False
 	
@@ -233,7 +252,11 @@ def check_image_exists(registry, image_name):
 		return False
 
 def pull_single_image(registry, image_name):
+	global ink8s
 	"""Pull a single Docker image and return success status and message"""
+	if ink8s:
+		print("in k8s no pull single image be done")
+		return True
 	if not docker_client:
 		return False, "Docker client not available"
 	
@@ -270,7 +293,11 @@ def pull_single_image(registry, image_name):
 		return False, error_msg
 
 def get_images_status():
+	global ink8s
 	"""Get status of all required images (downloaded/missing)"""
+	if ink8s:
+		print("in k8s no images status could be done")
+		return {}
 	if not docker_client:
 		return {}
 	
@@ -331,7 +358,10 @@ def get_images_status():
 		return {}
 
 def network_exists(network_name):
+	global ink8s
 	"""Check if a Docker network exists"""
+	if ink8s:
+		return True
 	if not docker_client:
 		return False
 	
@@ -345,7 +375,10 @@ def network_exists(network_name):
 		return False
 
 def ensure_default_network():
+	global ink8s
 	"""Ensure the flowcase_default_network exists, creating it if necessary"""
+	if ink8s:
+		return True
 	if not docker_client:
 		return False
 	
@@ -360,7 +393,10 @@ def ensure_default_network():
 		return False
 
 def list_available_networks():
+	global ink8s
 	"""List all available Docker networks"""
+	if ink8s:
+		return []
 	if not docker_client:
 		return []
 	
