@@ -1,0 +1,8 @@
+apiVersion: v2
+name: flowcase
+description: Helm chart for flowcase
+type: application
+# chart version
+version: 0.0.1
+#application version
+appVersion: "0.4.0"

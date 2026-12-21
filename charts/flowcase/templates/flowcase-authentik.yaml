@@ -1,0 +1,124 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flowcase-authentik-server
+  labels:
+    {{ include "flowcaseAuthentik.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.flowcase.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "flowcaseAuthentik.selectors" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "flowcaseAuthentik.labels" . | nindent 8 }}
+    spec:
+      hostname: flowcase-authentik-server
+      containers:
+        - image: {{ .Values.authentik.image.repository }}:{{ .Values.authentik.image.tag }}
+          name: {{ .Chart.Name }}
+          ports:
+            - containerPort: 9000
+              protocol: TCP
+            - containerPort: 9443
+              protocol: TCP
+          volumeMounts:
+            - mountPath: /data
+              name: flowcase-authentik-data
+#            - mountPath: /flowcase/nginx
+#              name: flowcase-nginx-data
+#            - mountPath: /flowcase/data
+#              name: flowcase-data
+#            - mountPath: /var/lib/docker
+#              name: dind-storage2
+          env:
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: "flowcase-db"
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              value: {{ .Values.database.name }}
+            - name: AUTHENTIK_POSTGRESQL__USER
+              value: {{ .Values.database.user }}
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              value: {{ .Values.database.password }}
+            - name: AUTHENTIK_SECRET_KEY
+              value: {{ .Values.authentik.secretkey }}
+          args:
+            - server
+      restartPolicy: Always
+      volumes:
+        - name: flowcase-authentik-data
+          persistentVolumeClaim:
+            claimName: flowcase-authentik-data
+#        - name: flowcase-nginx-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-nginx-data
+#        - name: dind-storage
+#          emptyDir: {}
+#        - name: dind-storage2
+#          emptyDir: {}
+---
+#
+# authentik worker run background tasks
+#
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flowcase-authentik-worker
+  labels:
+    {{ include "flowcaseAuthentikWorker.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.flowcase.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "flowcaseAuthentikWorker.selectors" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "flowcaseAuthentikWorker.labels" . | nindent 8 }}
+    spec:
+      hostname: flowcase-authentik-worker
+      containers:
+        - image: {{ .Values.authentik.image.repository }}:{{ .Values.authentik.image.tag }}
+          name: {{ .Chart.Name }}
+#          ports:
+#            - containerPort: 5000
+#              protocol: TCP
+          volumeMounts:
+            - mountPath: /data
+              name: flowcase-authentik-data
+#            - mountPath: /flowcase/nginx
+#              name: flowcase-nginx-data
+#            - mountPath: /flowcase/data
+#              name: flowcase-data
+#            - mountPath: /var/lib/docker
+#              name: dind-storage2
+          env:
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: "flowcase-db"
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              value: {{ .Values.database.name }}
+            - name: AUTHENTIK_POSTGRESQL__USER
+              value: {{ .Values.database.user }}
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              value: {{ .Values.database.password }}
+            - name: AUTHENTIK_SECRET_KEY
+              value: {{ .Values.authentik.secretkey }}
+          args:
+            - worker
+      restartPolicy: Always
+      volumes:
+        - name: flowcase-authentik-data
+          persistentVolumeClaim:
+            claimName: flowcase-authentik-data
+#        - name: flowcase-nginx-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-nginx-data
+#        - name: dind-storage
+#          emptyDir: {}
+#        - name: dind-storage2
+#          emptyDir: {}

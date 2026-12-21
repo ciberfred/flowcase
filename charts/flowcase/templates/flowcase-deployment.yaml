@@ -1,0 +1,146 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flowcase-web
+  labels:
+    {{ include "flowcaseweb.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.flowcase.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "flowcaseweb.selectors" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "flowcaseweb.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: flowcase
+      containers:
+## bug on gateway-nginx, need all backend with tls (even if not used).
+## need to add a fake nginx/certificate to allow flowcase connect to containers/pod thru tls
+## not used for user flowcase access
+        - name: auth-tls
+          image: nginxinc/nginx-unprivileged:stable-alpine
+          ports:
+            - name: auth-tls
+              containerPort: 5443
+          volumeMounts:
+            - name: auth-tls-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+            - name: desktop-tls
+              mountPath: /tls
+              readOnly: true
+        - image: {{ .Values.flowcase.image.repository }}:{{ .Values.flowcase.image.tag }}
+          name: {{ .Chart.Name }}
+          ports:
+            - containerPort: 5000
+              protocol: TCP
+          volumeMounts:
+#            - mountPath: /flowcase/nginx/containers.d
+#              name: flowcase-data
+#            - mountPath: /flowcase/nginx
+#              name: flowcase-nginx-data
+            - mountPath: /flowcase/data
+              name: flowcase-data
+          env:
+            - name: IN_K8S
+              value: "True"
+            - name: DOMAIN
+              value: {{ .Values.host }}"."{{ .Values.domain }}
+#            - name: ADMIN_EMAIL
+#              value: "admin@local.pri"
+            - name: FLASK_APP
+              value: "run.py"
+            - name: FLASK_DEBUG
+              value: "0"
+            - name: "GUAC_RDP_SECURITY"
+              value: {{ .Values.flowcase.guac.rdp_security }}
+            - name: "GUAC_RDP_TIMEZONE"
+              value: {{ .Values.flowcase.guac.rdp_tz }}
+            - name: "GUAC_RDP_LAYOUT"
+              value: {{ .Values.flowcase.guac.rdp_keyboard_layout }}
+          command:
+            - bash
+            - -c
+          args:
+            - |
+              python run.py --traefik-authentik
+      hostname: flowcase-web
+      restartPolicy: Always
+      volumes:
+#        - name: flowcase-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-data
+#        - name: flowcase-nginx-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-nginx-data
+        - name: auth-tls-conf
+          configMap:
+            name: flowcase-auth-tls
+        - name: desktop-tls
+          secret:
+            secretName: flowcase-desktop-cert   # le certificat cert-manager "flowcase-desktop"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flowcase-auth-tls
+data:
+  default.conf: |
+    server {
+        listen 5443 ssl;
+        ssl_certificate     /tls/tls.crt;
+        ssl_certificate_key /tls/tls.key;
+        location / {
+            proxy_pass http://127.0.0.1:5000;
+            proxy_set_header Host $host;
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flowcase-web-tls
+spec:
+  selector:
+    {{- include "flowcaseweb.selectors" . | nindent 4}}
+  ports:
+    - name: auth-tls
+      port: 5443
+      targetPort: auth-tls
+---
+# Identique à celle des bureaux : c'est ce qui satisfait la vérification de NGF
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: flowcase-web-tls
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: flowcase-web-tls
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: Secret
+        name: flowcase-desktop-ca
+    hostname: flowcase-desktop
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flowcase-kasm-openssl
+data:
+  openssl: |
+    #!/bin/sh
+    # Replace certificat selfsigned from  Kasm by cert-manager's one
+    case "$*" in
+      *"req -x509"*"self.pem"*)
+        cp /tls/tls-combined.pem "$HOME/.vnc/self.pem"
+        chmod 600 "$HOME/.vnc/self.pem"
+        exit 0 ;;
+    esac
+    exec /usr/bin/openssl "$@"

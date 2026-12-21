@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flowcase-db
+  labels:
+    {{ include "flowcaseDb.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.flowcase.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "flowcaseDb.selectors" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "flowcaseDb.labels" . | nindent 8 }}
+    spec:
+      hostname: flowcase-db
+      containers:
+        - image: {{ .Values.database.image.repository }}:{{ .Values.database.image.tag }}
+          name: {{ .Chart.Name }}
+          ports:
+            - containerPort: 5432
+              protocol: TCP
+#          volumeMounts:
+#            - mountPath: /data
+#              name: flowcase-db-data
+#            - mountPath: /flowcase/nginx
+#              name: flowcase-nginx-data
+#            - mountPath: /flowcase/data
+#              name: flowcase-data
+#            - mountPath: /var/lib/docker
+#              name: dind-storage2
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.database.name }}
+            - name: POSTGRES_USER
+              value: {{ .Values.database.user }}
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.database.password }}
+      restartPolicy: Always
+#      volumes:
+#        - name: flowcase-authentik-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-authentik-data
+#        - name: flowcase-nginx-data
+#          persistentVolumeClaim:
+#            claimName: flowcase-nginx-data
+#        - name: dind-storage
+#          emptyDir: {}
+#        - name: dind-storage2
+#          emptyDir: {}

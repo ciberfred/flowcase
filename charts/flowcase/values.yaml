@@ -1,0 +1,66 @@
+#
+# Default values for flowcase chart
+# use theses to change variables at install/update time
+#
+# global values
+host: flowcase
+domain: local.pri
+adminEmail: admin@local.pri
+
+storage: 1Gi
+
+# core part values
+flowcase:
+  image:
+    repository: flowcaseweb/flowcase
+    tag: develop
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 5000
+  replicaCount: 1
+  guac:
+    rdp_security: "nla"
+    rdp_tz: "Europe/Paris"
+    rdp_keyboard_layout: "fr-fr-azerty" # en-us-qwerty
+
+authentik:
+  image:
+    repository: ghcr.io/goauthentik/server
+    tag: 2026.11.0
+  service:
+    type: ClusterIP
+    port: 9000 # only for http
+  secretkey: changeme
+
+database:
+  host: flowcase-db
+  name: flowcasedb
+  user: flowcase
+  password: flowcasepassword
+# try this one for secret : openssl rand -base64 | tr -d '\n'
+  image:
+    repository: postgres
+    tag: 16-alpine
+  service:
+    type: ClusterIP
+    port: 5432
+
+# dind is needed to manage docker images in kubernetes pod
+#dind:
+#  image:
+#    repository: dind
+#    tag: latest
+#    pullPolicy: IfNotPresent
+#  service:
+#    type: ClusterIP
+
+# nginx is frontend to the flask app
+#nginx:
+#  image:
+#    repository: nginx
+#    tag: latest
+#    pullPolicy: IfNotPresent
+#  service:
+#    type: NodePort
+#    port: 80

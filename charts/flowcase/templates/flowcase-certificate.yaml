@@ -1,0 +1,88 @@
+# these are used only internaly, the httproute access https
+# the certificate is mounted on each flowcase container
+# so that the gateway received a valid cert for tls flow.
+# the python code is located in utils/k8s.py
+
+# 1. Émetteur auto-signé, qui ne sert qu'à créer la CA
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: flowcase-selfsigned
+spec:
+  selfSigned: {}
+---
+# 2. La CA privée des bureaux (longue durée)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: flowcase-desktop-ca
+spec:
+  isCA: true
+  commonName: flowcase-desktop-ca
+  secretName: flowcase-desktop-ca
+  duration: 87600h          # 10 ans
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Never   # garde la même clé au renouvellement : les certificats déjà émis restent valides
+  issuerRef:
+    name: flowcase-selfsigned
+    kind: Issuer
+---
+# 3. Émetteur qui signe avec cette CA
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: flowcase-desktop-ca
+spec:
+  ca:
+    secretName: flowcase-desktop-ca
+---
+# 4. Le certificat monté dans les pods Kasm (renouvelé automatiquement)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: flowcase-desktop-cert
+spec:
+  secretName: flowcase-desktop-cert
+  commonName: flowcase-desktop
+  dnsNames:
+    - flowcase-desktop        # = "hostname" de la BackendTLSPolicy
+  duration: 8760h             # 1 an
+  renewBefore: 720h           # renouvelé 30 jours avant l'expiration
+  usages:
+    - server auth
+    - digital signature
+    - key encipherment
+  privateKey:
+    algorithm: RSA
+    size: 2048
+  additionalOutputFormats:
+    - type: CombinedPEM       # ajoute la clé "tls-combined.pem" = clé + certificat, comme self.pem
+  issuerRef:
+    name: flowcase-desktop-ca
+    kind: Issuer
+---
+# 4.1 cert for authentik https access
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: flowcase-authentik-cert
+spec:
+  secretName: flowcase-authentik-tls
+  dnsNames:
+    - authentik.flowcase.{{ .Values.domain }}        # = "hostname" de la BackendTLSPolicy
+  duration: 8760h             # 1 an
+  renewBefore: 720h           # renouvelé 30 jours avant l'expiration
+#  usages:
+#    - server auth
+#    - digital signature
+#    - key encipherment
+  privateKey:
+    algorithm: RSA
+    size: 2048
+#  additionalOutputFormats:
+#    - type: CombinedPEM       # ajoute la clé "tls-combined.pem" = clé + certificat, comme self.pem
+  issuerRef:
+    name: flowcase-desktop-ca
+    kind: Issuer
