@@ -80,6 +80,7 @@ linux containers from registry are connected with kasmvnc (this is why each drop
 Authentik is used as login front-end if you rely on ldap/ad or other users sources, it also usefull for MFA
 
 | Variable | Exemple |
+|----------|---------|
 | FLOWCASE_OIDC_ISSUER | https://authentik.flowcase.local.pri/application/o/flowcase/ |
 | FLOWCASE_OIDC_CLIENT_ID | provided by authentik when you create flowcase application |
 | FLOWCASE_OIDC_CLIENT_SECRET | given by authentik, should be put in a secret |
