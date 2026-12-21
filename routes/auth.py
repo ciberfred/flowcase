@@ -41,8 +41,7 @@ def before_request():
 		return redirect(url_for('auth.setup'))
 
 	# Skip authentication check for static files and certain endpoints
-	if request.endpoint and (request.endpoint.startswith('static') or
-							request.endpoint in ['auth.login', 'auth.logout']):
+	if request.endpoint and (request.endpoint.startswith('static') or request.endpoint in ['auth.login', 'auth.logout', 'oidc.login', 'oidc_callback']):
 		return
 	
 	# Only check external identity if user is not already authenticated
@@ -245,10 +244,16 @@ def logout():
 		except Exception as e:
 			log("ERROR", f"Error reloading nginx after logout cleanup: {str(e)}")
 
+	# Read before logout_user(): the ID token is kept in the session
+	from routes.oidc import oidc_logout_url
+	idp_logout = oidc_logout_url(url_for('auth.index', _external=True))
 	logout_user()
 	
+	if idp_logout:
+		# Also end the session at the OIDC identity provider
+		response = make_response(redirect(idp_logout))
 	# Check if Traefik + Authentik is enabled
-	if os.environ.get('FLOWCASE_TRAEFIK_AUTHENTIK') == '1':
+	elif os.environ.get('FLOWCASE_TRAEFIK_AUTHENTIK') == '1':
 		# Redirect to Authentik logout URL
 		hostname = request.host.split(':')[0]
 		authentik_logout_url = f"https://authentik.{hostname}/flows/-/default/invalidation/"

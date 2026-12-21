@@ -19,7 +19,7 @@ from utils.permissions import can_access_instance, can_use_droplet
 import utils.docker
 import utils.settings
 import threading
-
+import utils.k8s
 droplet_bp = Blueprint('droplet', __name__)
 
 def public_droplet(droplet):
@@ -31,31 +31,31 @@ def public_droplet(droplet):
 def get_droplets():
 	visible_droplets = sorted((d for d in Droplet.query.all() if can_use_droplet(current_user, d)),
 							  key=lambda x: x.display_name)
- 
+
 	response = {
 		"success": True,
 		"droplets": []
 	}
- 
+
 	for droplet in visible_droplets:
 		response["droplets"].append(public_droplet(droplet))
- 
+
 	return jsonify(response)
 
 @droplet_bp.route('/api/instances', methods=['GET'])
 @login_required
 def get_instances():
 	instances = DropletInstance.query.filter_by(user_id=current_user.id).all()
- 
+
 	response = {
 		"success": True,
 		"instances": []
 	}
- 
+
 	for instance in instances:
 		droplet = Droplet.query.filter_by(id=instance.droplet_id).first()
 		response["instances"].append({"id": instance.id, "droplet": public_droplet(droplet)})
- 
+
 	return jsonify(response)
 
 @droplet_bp.route('/api/instance/request', methods=['POST'])
@@ -65,7 +65,7 @@ def request_new_instance():
 	droplet = Droplet.query.filter_by(id=droplet_id).first()
 	if not droplet:
 		return jsonify({"success": False, "error": "Droplet not found"}), 404
-		
+
 	if not can_use_droplet(current_user, droplet):
 		return jsonify({"success": False, "error": "You don't have access to this droplet"}), 403
 
@@ -84,14 +84,17 @@ def request_new_instance():
 		success, error = check_resources(droplet)
 		if not success:
 			return jsonify({"success": False, "error": error}), 400
- 
+
 	# Check if docker client is available
 	if not utils.docker.docker_client:
-		log("ERROR", "Docker client not available")
-		return jsonify({"success": False, "error": "Docker service is not available"}), 500
+		if not utils.docker.ink8s:
+			log("ERROR", "Docker client not available")
+			return jsonify({"success": False, "error": "Docker service is not available"}), 500
 
 	# Check if docker image is downloaded
-	images = utils.docker.docker_client.images.list()
+	images = []
+	if not utils.docker.ink8s:
+		images = utils.docker.docker_client.images.list()
 	image_name = droplet.container_docker_image
 	if droplet.container_docker_registry and "docker.io" not in droplet.container_docker_registry:
 		image_name = droplet.container_docker_registry + "/" + image_name
@@ -105,47 +108,48 @@ def request_new_instance():
 		if image_name in image.tags:
 			image_exists = True
 			break
-		
-	if not image_exists:
-		log("WARNING", f"Docker image {droplet.container_docker_image} not found. Please wait a few minutes and try again.")
-		return jsonify({"success": False, "error": "Docker image not found. Image might still be downloading."}), 400
+	if not utils.docker.ink8s:
+		if not image_exists:
+			log("WARNING", f"Docker image {droplet.container_docker_image} not found. Please wait a few minutes and try again.")
+			return jsonify({"success": False, "error": "Docker image not found. Image might still be downloading."}), 400
 
 	# Create a new instance
 	instance = DropletInstance(droplet_id=droplet_id, user_id=current_user.id)
 	db.session.add(instance)
 	db.session.commit()
- 
+
 	# Create a docker container
+	# or pod and associate config in k8s
 	log("INFO", f"Creating new instance for user {current_user.username} with droplet {droplet.display_name}")
- 
+
 	name = f"flowcase_generated_{instance.id}"
- 
+
 	request_resolution = str(request.json.get('resolution') or "")
 	if len(request_resolution) < 10 and re.fullmatch(r"[0-9]+x[0-9]+", request_resolution):
 		resolution = request_resolution
 	else:
 		resolution = "1280x720"
-  
+
 	# Persistent Profile using Docker volumes
 	volume_mount = None
 	if droplet.container_persistent_profile_path and droplet.container_persistent_profile_path != "" and not isGuacDroplet:
-		
+
 		# Generate volume name based on user, droplet, and path
 		volume_name_template = droplet.container_persistent_profile_path
-		
+
 		# Replace variables for volume name
 		volume_name = volume_name_template.replace("{user_id}", str(current_user.id))
 		volume_name = volume_name.replace("{user_name}", current_user.username)
 		volume_name = volume_name.replace("{droplet_id}", str(droplet_id))
 		volume_name = volume_name.replace("{droplet_name}", droplet.display_name)
-		
+
 		# Create a safe volume name (Docker volume names have restrictions)
 		volume_name = re.sub(r'[^a-zA-Z0-9._-]', '_', volume_name)
 		volume_name = f"flowcase_profile_{volume_name}"
-		
+
 		# Mount to user's home directory in container
 		container_path = "/home/flowcase-user"
-		
+
 		try:
 			# Check if volume exists, create if not
 			try:
@@ -155,46 +159,75 @@ def request_new_instance():
 				# Volume doesn't exist, create it
 				volume = utils.docker.docker_client.volumes.create(name=volume_name)
 				log("INFO", f"Created new Docker volume: {volume_name}")
-			
+
 			# Create mount configuration for Docker volume
 			volume_mount = docker.types.Mount(
 				target=container_path,
 				source=volume_name,
 				type="volume"
 			)
-			
+
 		except Exception as e:
-			log("ERROR", f"Error setting up Docker volume {volume_name}: {str(e)}")
-			db.session.delete(instance)
-			db.session.commit()
-			return jsonify({"success": False, "error": "Failed to setup persistent profile volume"}), 500
-	
+			if not utils.docker.ink8s: # osef volume for moment
+				log("ERROR", f"Error setting up Docker volume {volume_name}: {str(e)}")
+				db.session.delete(instance)
+				db.session.commit()
+				return jsonify({"success": False, "error": "Failed to setup persistent profile volume"}), 500
+
 	# Create the container
 	try:
 		# Get the appropriate network for this droplet
 		network = utils.docker.get_network_for_droplet(droplet)
-		
+
 		# Create container with the specific network
-		if not isGuacDroplet:
-			container = utils.docker.docker_client.containers.run(
-				image=image_name,
-				name=name,
-				environment={"DISPLAY": ":1", "VNC_PW": instance.secret, "VNC_RESOLUTION": resolution},
-				detach=True,
-				network=network,
-				mem_limit=f"{droplet.container_memory}000000",
-				cpu_shares=int(droplet.container_cores * 1024),
-				mounts=[volume_mount] if volume_mount else None,
-			)
-		else: # Guacamole droplet
-			container = utils.docker.docker_client.containers.run(
-				image=f"flowcaseweb/flowcase-guac:{__version__}",
-				name=name,
-				environment={"GUAC_KEY": instance.secret},
-				detach=True,
-				network=network,
-			)
-		
+		if not isGuacDroplet: # like doom
+			if utils.docker.ink8s:
+				utils.k8s.create_pod_app(
+					name=name,
+					image=image_name,
+					namespace=utils.k8s.current_namespace(),
+					port=6901,
+					path="",
+					token="",
+					env={"DISPLAY": ":1", "VNC_PW": instance.secret, "VNC_RESOLUTION": resolution},
+					secret=instance.secret,
+					mem_limit=f"{droplet.container_memory}000000",
+					cpu_shares=int(droplet.container_cores),
+				)
+			else:
+				container = utils.docker.docker_client.containers.run(
+					image=image_name,
+					name=name,
+					environment={"DISPLAY": ":1", "VNC_PW": instance.secret, "VNC_RESOLUTION": resolution},
+					detach=True,
+					network=network,
+					mem_limit=f"{droplet.container_memory}000000",
+					cpu_shares=int(droplet.container_cores * 1024),
+					mounts=[volume_mount] if volume_mount else None,
+				)
+		else: # Guacamole droplet # for rdp/vnc
+			if utils.docker.ink8s:
+				utils.k8s.create_pod_app(
+					name=name,
+					image=f"flowcaseweb/flowcase-guac:{__version__}",
+					namespace=utils.k8s.current_namespace(),
+					port=8080,
+					path="",
+					token=instance.secret,
+					env={"GUAC_KEY": instance.secret},
+					secret="",
+					mem_limit=f"{droplet.container_memory}000000",
+					cpu_shares=int(droplet.container_cores),
+				)
+			else:
+				container = utils.docker.docker_client.containers.run(
+					image=f"flowcaseweb/flowcase-guac:{__version__}",
+					name=name,
+					environment={"GUAC_KEY": instance.secret},
+					detach=True,
+					network=network,
+				)
+
 		# If using a non-default network, also connect to the default network for nginx connectivity
 		if network != "flowcase_default_network":
 			try:
@@ -202,106 +235,103 @@ def request_new_instance():
 				default_network.connect(container.id)
 			except Exception as e:
 				log("WARNING", f"Could not connect container to default network: {str(e)}")
- 
+
 		log("INFO", f"Instance created for user {current_user.username} with droplet {droplet.display_name}")
- 
-		# Wait for container to start and verify it's running with timeout
-		max_wait_time = 30  # Maximum wait time in seconds
-		check_interval = 1  # Check every 1 second
-		waited_time = 0
-		
-		while waited_time < max_wait_time:
-			time.sleep(check_interval)
-			waited_time += check_interval
-			
-			try:
-				container.reload()
-				if container.status == 'running':
-					break
-				elif container.status in ['exited', 'dead']:
-					log("ERROR", f"Container {name} failed to start, status: {container.status}")
-					# Get container logs for debugging
-					try:
-						logs = container.logs().decode('utf-8')[-1000:]  # Last 1000 chars
-						log("ERROR", f"Container logs: {logs}")
-					except:
-						pass
+		if not utils.docker.ink8s:
+			# Wait for container to start and verify it's running with timeout
+			max_wait_time = 30  # Maximum wait time in seconds
+			check_interval = 1  # Check every 1 second
+			waited_time = 0
+
+			while waited_time < max_wait_time:
+				time.sleep(check_interval)
+				waited_time += check_interval
+
+				try:
+					container.reload()
+					if container.status == 'running':
+						break
+		 			elif container.status in ['exited', 'dead']:
+		 				log("ERROR", f"Container {name} failed to start, status: {container.status}")
+						# Get container logs for debugging
+						try:
+							logs = container.logs().decode('utf-8')[-1000:]  # Last 1000 chars
+							log("ERROR", f"Container logs: {logs}")
+						except:
+							pass
+						container.remove(force=True)
+						db.session.delete(instance)
+						db.session.commit()
+						return jsonify({"success": False, "error": f"Container failed to start (status: {container.status})"}), 500
+				except Exception as e:
+					log("ERROR", f"Error checking container status: {str(e)}")
 					container.remove(force=True)
 					db.session.delete(instance)
 					db.session.commit()
-					return jsonify({"success": False, "error": f"Container failed to start (status: {container.status})"}), 500
-			except Exception as e:
-				log("ERROR", f"Error checking container status: {str(e)}")
-				container.remove(force=True)
-				db.session.delete(instance)
-				db.session.commit()
-				return jsonify({"success": False, "error": "Failed to verify container status"}), 500
-		
-		# Final check if we timed out
-		if waited_time >= max_wait_time:
-			log("ERROR", f"Container {name} startup timed out after {max_wait_time} seconds")
-			try:
-				logs = container.logs().decode('utf-8')[-1000:]  # Last 1000 chars
-				log("ERROR", f"Container logs: {logs}")
-			except:
-				pass
-			container.remove(force=True)
-			db.session.delete(instance)
-			db.session.commit()
-			return jsonify({"success": False, "error": "Container startup timed out"}), 500
- 
-		# Create nginx config - get fresh container info and handle network name variations
-		try:
-			container = utils.docker.docker_client.containers.get(f"flowcase_generated_{instance.id}")
-			networks = container.attrs['NetworkSettings']['Networks']
-			
-			# For nginx connectivity, prioritize the default network
-			ip = None
-			
-			# First check the default network for nginx connectivity
-			if 'flowcase_default_network' in networks and networks['flowcase_default_network']['IPAddress']:
-				ip = networks['flowcase_default_network']['IPAddress']
-			
-			# If no IP found on default network, check the droplet's specified network
-			if not ip and droplet.container_network and droplet.container_network in networks:
-				if networks[droplet.container_network]['IPAddress']:
-					ip = networks[droplet.container_network]['IPAddress']
-			
-			# If still no IP found, try other network name variations
-			if not ip:
-				for network_name in ['default_network', 'bridge']:
-					if network_name in networks and networks[network_name]['IPAddress']:
-						ip = networks[network_name]['IPAddress']
-						break
-			
-			if not ip:
-				log("ERROR", f"Could not find IP address for container {name}")
-				container.remove(force=True)
-				db.session.delete(instance)
-				db.session.commit()
-				return jsonify({"success": False, "error": "Could not determine container IP address"}), 500
-				
-		except Exception as e:
-			log("ERROR", f"Error getting container network info: {str(e)}")
-			container.remove(force=True)
-			db.session.delete(instance)
-			db.session.commit()
-			return jsonify({"success": False, "error": "Failed to get container network information"}), 500
+					return jsonify({"success": False, "error": "Failed to verify container status"}), 500
 
-		# Generate nginx configuration
-		nginx_config = generate_nginx_config(instance, droplet, ip)
- 
-		try:
-			write_nginx_config(instance, nginx_config)
-		except Exception as e:
-			log("ERROR", f"Error writing nginx config: {str(e)}")
-			container.remove(force=True)
-			db.session.delete(instance)
-			db.session.commit()
-			return jsonify({"success": False, "error": "Failed to write nginx configuration"}), 500
-		
-		reload_nginx()
- 
+			# Final check if we timed out
+			if waited_time >= max_wait_time:
+				log("ERROR", f"Container {name} startup timed out after {max_wait_time} seconds")
+				try:
+					logs = container.logs().decode('utf-8')[-1000:]  # Last 1000 chars
+					log("ERROR", f"Container logs: {logs}")
+				except:
+					pass
+				container.remove(force=True)
+				db.session.delete(instance)
+				db.session.commit()
+				return jsonify({"success": False, "error": "Container startup timed out"}), 500
+
+			# Create nginx config - get fresh container info and handle network name variations
+			try:
+				container = utils.docker.docker_client.containers.get(f"flowcase_generated_{instance.id}")
+				networks = container.attrs['NetworkSettings']['Networks']
+		 	
+		 		# For nginx connectivity, prioritize the default network
+				ip = None
+
+			 	# First check the default network for nginx connectivity
+				if 'flowcase_default_network' in networks and networks['flowcase_default_network']['IPAddress']:
+					ip = networks['flowcase_default_network']['IPAddress']
+
+				# If no IP found on default network, check the droplet's specified network
+				if not ip and droplet.container_network and droplet.container_network in networks:
+					if networks[droplet.container_network]['IPAddress']:
+						ip = networks[droplet.container_network]['IPAddress']
+
+				# If still no IP found, try other network name variations
+				if not ip:
+					for network_name in ['default_network', 'bridge']:
+						if network_name in networks and networks[network_name]['IPAddress']:
+							ip = networks[network_name]['IPAddress']
+							break
+
+				if not ip:
+					log("ERROR", f"Could not find IP address for container {name}")
+					container.remove(force=True)
+					db.session.delete(instance)
+					db.session.commit()
+					return jsonify({"success": False, "error": "Could not determine container IP address"}), 500
+			except Exception as e:
+				log("ERROR", f"Error getting container network info: {str(e)}")
+				container.remove(force=True)
+				db.session.delete(instance)
+				db.session.commit()
+				return jsonify({"success": False, "error": "Failed to get container network information"}), 500
+
+			# Generate nginx configuration
+			nginx_config = generate_nginx_config(instance, droplet, ip)
+			try:
+				write_nginx_config(instance, nginx_config)
+			except Exception as e:
+				log("ERROR", f"Error writing nginx config: {str(e)}")
+				container.remove(force=True)
+				db.session.delete(instance)
+				db.session.commit()
+				return jsonify({"success": False, "error": "Failed to write nginx configuration"}), 500
+			reload_nginx()
+
 	except Exception as e:
 		log("ERROR", f"Error creating container for user {current_user.username}: {str(e)}")
 		# Cleanup on failure
@@ -403,7 +433,7 @@ def pull_droplet_image(droplet_id):
 	try:
 		# Use the existing pull_single_image function
 		success, message = utils.docker.pull_single_image(
-			droplet.container_docker_registry, 
+			droplet.container_docker_registry,
 			droplet.container_docker_image
 		)
 		
@@ -430,6 +460,7 @@ def generate_guac_token(droplet: Droplet, instance: DropletInstance, credentials
 				# Keep clipboard bi-directional for Guacamole sessions.
 				"disable-copy": "false",
 				"disable-paste": "false",
+				"security": os.environ.get("GUAC_RDP_SECURITY", "nla"),
 			}
 		},
 	}
@@ -439,11 +470,14 @@ def generate_guac_token(droplet: Droplet, instance: DropletInstance, credentials
 		guac_token["connection"]["settings"]["ignore-cert"] = "true"
 		# Let the remote desktop follow the browser window size
 		guac_token["connection"]["settings"]["resize-method"] = "display-update"
- 
+		guac_token["connection"]["settings"]["server-layout"] = os.environ.get("GUAC_RDP_LAYOUT", "fr-fr-azerty")
+		# Fuseau horaire transmis à la session Windows (optionnel)
+		guac_token["connection"]["settings"]["timezone"] = os.environ.get("GUAC_RDP_TIMEZONE", "Europe/Paris")
+
 	def encrypt_token(token, key):
 		iv = os.urandom(16)  # 16 bytes for AES
 		cipher = AES.new(key, AES.MODE_CBC, iv)
-  
+
 		# Convert value to JSON and pad it
 		padded_data = pad(json.dumps(token).encode(), AES.block_size)
 
