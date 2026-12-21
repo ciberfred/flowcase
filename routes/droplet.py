@@ -251,8 +251,8 @@ def request_new_instance():
 					container.reload()
 					if container.status == 'running':
 						break
-		 			elif container.status in ['exited', 'dead']:
-		 				log("ERROR", f"Container {name} failed to start, status: {container.status}")
+					elif container.status in ['exited', 'dead']:
+						log("ERROR", f"Container {name} failed to start, status: {container.status}")
 						# Get container logs for debugging
 						try:
 							logs = container.logs().decode('utf-8')[-1000:]  # Last 1000 chars
