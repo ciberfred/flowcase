@@ -4,6 +4,7 @@ import sys
 import multiprocessing
 import threading
 import time
+import utils.docker
 
 DEBUG = os.environ.get('FLASK_DEBUG') == '1'
 
@@ -46,13 +47,13 @@ def on_starting(server):
 	from flask import Flask
 	from utils.docker import cleanup_containers, init_docker, pull_images
 
-	init_docker()
 
 	temp_app = Flask(__name__)
 	configure_app(temp_app)
 	db.init_app(temp_app)
 	
 	with temp_app.app_context():
+		init_docker()
 		initialize_database_and_setup()
 	
 	cleanup_containers(temp_app)
@@ -71,7 +72,8 @@ def on_starting(server):
 						pull_images()
 			except Exception as e:
 				print(f"Error in pull_images_worker: {e}")
-	
-	thread = threading.Thread(target=pull_images_worker, daemon=True)
-	thread.start()
+	# in k8s no need to pull images in basckground
+	if not utils.docker.ink8s:
+		thread = threading.Thread(target=pull_images_worker, daemon=True)
+		thread.start()
 
