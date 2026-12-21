@@ -34,10 +34,12 @@ metadata:
   name: flowcase-httproute
 spec:
   hostnames:
-    - "flowcase.{{ .Values.domain }}"
+    - "{{ .Values.host }}.{{ .Values.domain }}"
   parentRefs:
     - name: flowcase-gateway
-      sectionName: http
+      sectionName: http-flowcase
+    - name: flowcase-gateway
+      sectionName: https-flowcase
   rules:
     - matches:
         - path:

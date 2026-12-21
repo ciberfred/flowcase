@@ -6,13 +6,25 @@ metadata:
 spec:
   gatewayClassName: nginx
   listeners:
-    - name: http
+    - name: http-flowcase
       port: 80
       protocol: HTTP
-    - name: https
+    - name: https-flowcase
       port: 443
       protocol: HTTPS
-      hostname: "authentik.flowcase.{{ .Values.domain }}"
+      hostname: "{{ .Values.host }}.{{ .Values.domain }}"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: flowcase-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https-authentik
+      port: 443
+      protocol: HTTPS
+      hostname: "authentik.{{ .Values.host }}.{{ .Values.domain }}"
       tls:
         mode: Terminate
         certificateRefs:
@@ -34,58 +46,4 @@ spec:
     name: flowcase-gateway
   body:
     maxSize: "1g"
----
-# 3. server_tokens off + masquage des erreurs 500
-apiVersion: gateway.nginx.org/v1alpha1
-kind: SnippetsFilter
-metadata:
-  name: server-defaults
-spec:
-  snippets:
-    - context: http.server
-      value: |
-        proxy_intercept_errors on;
-        error_page 500 = @internal_error;
-        location @internal_error {
-            default_type "text/html";
-            return 500 "<H1>Flowcase Internal Error</H1>";
-        }
----
-# 3.1 shared by all vnc routes (managed and created thru flask dynamicly)
-apiVersion: gateway.nginx.org/v1alpha1
-kind: SnippetsFilter
-metadata:
-  name: websocket-long
-spec:
-  snippets:
-    - context: http.server.location
-      value: |
-        proxy_read_timeout 86400s;
-        proxy_send_timeout 86400s;
-        proxy_buffering off;
----
-# 4. location / -> web:5000
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: flowcase-httproute
-spec:
-  hostnames:
-    - "flowcase.{{ .Values.domain }}"
-  parentRefs:
-    - name: flowcase-gateway
-      sectionName: http
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: gateway.nginx.org
-            kind: SnippetsFilter
-            name: server-defaults
-      backendRefs:
-        - name: flowcase-web
-          port: {{ .Values.flowcase.service.port }}
+

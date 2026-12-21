@@ -86,3 +86,28 @@ spec:
   issuerRef:
     name: flowcase-desktop-ca
     kind: Issuer
+---
+# 4.2 cert for flowcase https access
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: flowcase-cert
+spec:
+  secretName: flowcase-tls
+  dnsNames:
+    - .{{ .Values.host }}.{{ .Values.domain }}
+  duration: 8760h             # 1 an
+  renewBefore: 720h           # renouvelé 30 jours avant l'expiration
+#  usages:
+#    - server auth
+#    - digital signature
+#    - key encipherment
+  privateKey:
+    algorithm: RSA
+    size: 2048
+#  additionalOutputFormats:
+#    - type: CombinedPEM       # ajoute la clé "tls-combined.pem" = clé + certificat, comme self.pem
+  issuerRef:
+    name: flowcase-desktop-ca
+    kind: Issuer
+

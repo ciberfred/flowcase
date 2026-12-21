@@ -12,17 +12,6 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: flowcase-nginx-data
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
   name: flowcase-authentik-data
 spec:
   accessModes:
@@ -30,4 +19,3 @@ spec:
   resources:
     requests:
       storage: 1Gi
-

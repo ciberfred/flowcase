@@ -28,9 +28,9 @@ spec:
           volumeMounts:
             - mountPath: /data
               name: flowcase-authentik-data
-            - name: blueprint-flowcase
-              mountPath: /blueprints/custom
           env:
+            - name: AUTHENTIK_WEB__BASE_URL
+              value: "https://authentik.{{ .Values.host }}.{{ .Values.domain }}"
             - name: AUTHENTIK_POSTGRESQL__HOST
               value: "flowcase-db"
             - name: AUTHENTIK_POSTGRESQL__NAME
@@ -87,7 +87,11 @@ spec:
           volumeMounts:
             - mountPath: /data
               name: flowcase-authentik-data
+            - name: blueprint-flowcase
+              mountPath: /blueprints/custom
           env:
+            - name: AUTHENTIK_WEB__BASE_URL
+              value: "https://authentik.{{ .Values.host }}.{{ .Values.domain }}"
             - name: AUTHENTIK_POSTGRESQL__HOST
               value: "flowcase-db"
             - name: AUTHENTIK_POSTGRESQL__NAME

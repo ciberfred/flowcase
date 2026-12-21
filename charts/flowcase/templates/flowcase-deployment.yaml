@@ -39,17 +39,19 @@ spec:
             - containerPort: 5000
               protocol: TCP
           volumeMounts:
-#            - mountPath: /flowcase/nginx/containers.d
+             - name: ca-cert
+               mountPath: /etc/ssl/certs/internal-ca.crt
+               subPath: ca.cert
+               readOnly: true
+#            - mountPath: /flowcase/data
 #              name: flowcase-data
-#            - mountPath: /flowcase/nginx
-#              name: flowcase-nginx-data
-            - mountPath: /flowcase/data
-              name: flowcase-data
           env:
+            - name: SSL_CERT_FILE
+              value: "/etc/ssl/certs/internal-ca.crt"
             - name: IN_K8S
               value: "True"
             - name: DOMAIN
-              value: {{ .Values.host }}"."{{ .Values.domain }}
+              value: "{{ .Values.host }}.{{ .Values.domain }}"
             - name: FLASK_APP
               value: "run.py"
             - name: FLASK_DEBUG
@@ -61,9 +63,9 @@ spec:
             - name: GUAC_RDP_LAYOUT
               value: {{ .Values.flowcase.guac.rdp_keyboard_layout }}
             - name: FLOWCASE_OIDC_ISSUER
-              value: "https://authentik."{{ .Values.host }}"."{{ .Values.domain }}"/application/o/flowcase"
+              value: "https://authentik.{{ .Values.host }}.{{ .Values.domain }}/application/o/flowcase"
             - name: FLOWCASE_OIDC_REDIRECT_URI
-              value: "http://"{{ .Values.host }}"."{{ .Values.domain) }}"/auth/oidc/callback"
+              value: "http://{{ .Values.host }}.{{ .Values.domain }}/auth/oidc/callback"
             - name: FLOWCASE_OIDC_CLIENT_ID
               valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-id}}
             - name: FLOWCASE_OIDC_CLIENT_SECRET
@@ -77,18 +79,15 @@ spec:
       hostname: flowcase-web
       restartPolicy: Always
       volumes:
-#        - name: flowcase-data
-#          persistentVolumeClaim:
-#            claimName: flowcase-data
-#        - name: flowcase-nginx-data
-#          persistentVolumeClaim:
-#            claimName: flowcase-nginx-data
         - name: auth-tls-conf
           configMap:
             name: flowcase-auth-tls
         - name: desktop-tls
           secret:
             secretName: flowcase-desktop-cert   # le certificat cert-manager "flowcase-desktop"
+        - name: ca-cert
+          secretName:
+            name: flowcase-desktop-ca
 ---
 apiVersion: v1
 kind: ConfigMap
