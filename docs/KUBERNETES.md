@@ -36,6 +36,7 @@ helm upgrade --install flowcase "path to chart flowcase directory" <name of your
 
 ### Helm values to help you to configure
 | Value | Default | Description |
+|-------|---------|-------------|
 | host | flowcase (required) | The short name |
 | domain | local.pri (required) | the domain for flowcase |
 | adminEmail | | |
