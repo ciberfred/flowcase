@@ -12,7 +12,7 @@ Users could also be managed thru authentik for this we patch and add oidc functi
 
 the kubernetes part need the nginx-gateway that could be installed with this thru helm (here the 2.9.2):
 
-````bash
+```bash
 kubectl apply --server-side -f https://raw.githubusercontent.com/nginx/nginx-gateway-fabric/v2.9.2/deploy/crds.yaml
 kubectl kustomize "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/experimental?ref=v2.9.2" | kubectl apply --server-side -f -
 helm upgrade nginx-gateway oci://ghcr.io/nginx/charts/nginx-gateway-fabric -n nginx-gateway --version 2.9.2 --reset-then-reuse-values   --set nginxGateway.snippets.enable=true   --set nginxGateway.gwAPIExperimentalFeatures.enable=true
