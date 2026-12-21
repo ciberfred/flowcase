@@ -50,18 +50,24 @@ spec:
               value: "True"
             - name: DOMAIN
               value: {{ .Values.host }}"."{{ .Values.domain }}
-#            - name: ADMIN_EMAIL
-#              value: "admin@local.pri"
             - name: FLASK_APP
               value: "run.py"
             - name: FLASK_DEBUG
               value: "0"
-            - name: "GUAC_RDP_SECURITY"
+            - name: GUAC_RDP_SECURITY
               value: {{ .Values.flowcase.guac.rdp_security }}
-            - name: "GUAC_RDP_TIMEZONE"
+            - name: GUAC_RDP_TIMEZONE
               value: {{ .Values.flowcase.guac.rdp_tz }}
-            - name: "GUAC_RDP_LAYOUT"
+            - name: GUAC_RDP_LAYOUT
               value: {{ .Values.flowcase.guac.rdp_keyboard_layout }}
+            - name: FLOWCASE_OIDC_ISSUER
+              value: "https://authentik."{{ .Values.host }}"."{{ .Values.domain }}"/application/o/flowcase"
+            - name: FLOWCASE_OIDC_REDIRECT_URI
+              value: "http://"{{ .Values.host }}"."{{ .Values.domain) }}"/auth/oidc/callback"
+            - name: FLOWCASE_OIDC_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-id}}
+            - name: FLOWCASE_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-secret}}
           command:
             - bash
             - -c

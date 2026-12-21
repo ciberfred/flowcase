@@ -28,12 +28,8 @@ spec:
           volumeMounts:
             - mountPath: /data
               name: flowcase-authentik-data
-#            - mountPath: /flowcase/nginx
-#              name: flowcase-nginx-data
-#            - mountPath: /flowcase/data
-#              name: flowcase-data
-#            - mountPath: /var/lib/docker
-#              name: dind-storage2
+            - name: blueprint-flowcase
+              mountPath: /blueprints/custom
           env:
             - name: AUTHENTIK_POSTGRESQL__HOST
               value: "flowcase-db"
@@ -45,6 +41,16 @@ spec:
               value: {{ .Values.database.password }}
             - name: AUTHENTIK_SECRET_KEY
               value: {{ .Values.authentik.secretkey }}
+            # Admin par défaut (akadmin)
+            - name: AUTHENTIK_BOOTSTRAP_EMAIL
+              valueFrom: {secretKeyRef: {name: authentik-bootstrap, key: email}}
+            - name: AUTHENTIK_BOOTSTRAP_PASSWORD
+              valueFrom: {secretKeyRef: {name: authentik-bootstrap, key: password}}
+            # Lus par le blueprint Flowcase
+            - name: FLOWCASE_OIDC_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-id}}
+            - name: FLOWCASE_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-secret}}
           args:
             - server
       restartPolicy: Always
@@ -52,13 +58,6 @@ spec:
         - name: flowcase-authentik-data
           persistentVolumeClaim:
             claimName: flowcase-authentik-data
-#        - name: flowcase-nginx-data
-#          persistentVolumeClaim:
-#            claimName: flowcase-nginx-data
-#        - name: dind-storage
-#          emptyDir: {}
-#        - name: dind-storage2
-#          emptyDir: {}
 ---
 #
 # authentik worker run background tasks
@@ -85,18 +84,9 @@ spec:
       containers:
         - image: {{ .Values.authentik.image.repository }}:{{ .Values.authentik.image.tag }}
           name: {{ .Chart.Name }}
-#          ports:
-#            - containerPort: 5000
-#              protocol: TCP
           volumeMounts:
             - mountPath: /data
               name: flowcase-authentik-data
-#            - mountPath: /flowcase/nginx
-#              name: flowcase-nginx-data
-#            - mountPath: /flowcase/data
-#              name: flowcase-data
-#            - mountPath: /var/lib/docker
-#              name: dind-storage2
           env:
             - name: AUTHENTIK_POSTGRESQL__HOST
               value: "flowcase-db"
@@ -108,6 +98,16 @@ spec:
               value: {{ .Values.database.password }}
             - name: AUTHENTIK_SECRET_KEY
               value: {{ .Values.authentik.secretkey }}
+            # Admin par défaut (akadmin)
+            - name: AUTHENTIK_BOOTSTRAP_EMAIL
+              valueFrom: {secretKeyRef: {name: authentik-bootstrap, key: email}}
+            - name: AUTHENTIK_BOOTSTRAP_PASSWORD
+              valueFrom: {secretKeyRef: {name: authentik-bootstrap, key: password}}
+            # Lus par le blueprint Flowcase
+            - name: FLOWCASE_OIDC_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-id}}
+            - name: FLOWCASE_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: flowcase-oidc, key: client-secret}}
           args:
             - worker
       restartPolicy: Always
@@ -115,10 +115,6 @@ spec:
         - name: flowcase-authentik-data
           persistentVolumeClaim:
             claimName: flowcase-authentik-data
-#        - name: flowcase-nginx-data
-#          persistentVolumeClaim:
-#            claimName: flowcase-nginx-data
-#        - name: dind-storage
-#          emptyDir: {}
-#        - name: dind-storage2
-#          emptyDir: {}
+        - name: blueprint-flowcase
+          configMap:
+            name: authentik-blueprint-flowcase
