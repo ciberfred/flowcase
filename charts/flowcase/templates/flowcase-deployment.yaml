@@ -39,15 +39,14 @@ spec:
             - containerPort: 5000
               protocol: TCP
           volumeMounts:
-             - name: ca-cert
-               mountPath: /etc/ssl/certs/internal-ca.crt
-               subPath: ca.cert
+             - name: oidc-ca
+               mountPath: /etc/flowcase/oidc-ca
                readOnly: true
 #            - mountPath: /flowcase/data
 #              name: flowcase-data
           env:
-            - name: SSL_CERT_FILE
-              value: "/etc/ssl/certs/internal-ca.crt"
+            - name: FLOWCASE_OIDC_CA_BUNDLE
+              value: "/etc/flowcase/oidc-ca/ca.crt"
             - name: IN_K8S
               value: "True"
             - name: DOMAIN
@@ -85,9 +84,12 @@ spec:
         - name: desktop-tls
           secret:
             secretName: flowcase-desktop-cert   # le certificat cert-manager "flowcase-desktop"
-        - name: ca-cert
-          secretName:
-            name: flowcase-desktop-ca
+        - name: oidc-ca
+          secret:
+            secretName: flowcase-authentik-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
 ---
 apiVersion: v1
 kind: ConfigMap
