@@ -153,6 +153,10 @@ docker compose logs -f
 | `PG_DB` | PostgreSQL database name | `authentik` (default) | No |
 | `AUTHENTIK_IMAGE` | Authentik Docker image | `ghcr.io/goauthentik/server` (default) | No |
 | `AUTHENTIK_TAG` | Authentik version tag | `2025.6.4` (default) | No |
+| `GUAC_RDP_SECURITY` | option for rdp access | `nla` (default) | No |
+| `GUAC_RDP_LAYOUT` | set the layout keyboard mapping | `fr-fr-azerty` (default) | No |
+| `GUAC_RDP_TIMEZONE` | set the timezone for rdp | `Europe/Paris` | No |
+| `IN_K8S` | only use when container is in kubernetes (manage pods instead containers) | default not set | No |
 
 ### Docker Compose Configuration
 
