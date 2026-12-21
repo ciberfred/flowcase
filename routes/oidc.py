@@ -14,6 +14,10 @@ Environment variables:
 	FLOWCASE_OIDC_REDIRECT_URI    Optional, force the callback URL (useful behind several proxies),
 	                              e.g. https://flowcase.example.com/auth/oidc/callback
 	FLOWCASE_OIDC_BUTTON_LABEL    Optional, default "Sign in with SSO"
+	FLOWCASE_OIDC_CA_BUNDLE       Optional, path to a PEM file with the CA that signed the identity
+	                              provider's certificate (e.g. an internal or cert-manager CA)
+	FLOWCASE_OIDC_VERIFY_SSL      Optional, "false" disables TLS verification towards the identity
+	                              provider. For tests only: the connection can then be intercepted.
 """
 import os
 import re
@@ -33,6 +37,22 @@ _USERNAME_RE = re.compile(r'^[a-z0-9._@-]{1,80}$')
 def oidc_enabled() -> bool:
 	return all(os.environ.get(k) for k in (
 		'FLOWCASE_OIDC_ISSUER', 'FLOWCASE_OIDC_CLIENT_ID', 'FLOWCASE_OIDC_CLIENT_SECRET'))
+
+
+def _tls_verify(app):
+	"""TLS verification setting for calls to the identity provider (requests' 'verify' option)."""
+	if os.environ.get('FLOWCASE_OIDC_VERIFY_SSL', 'true').lower() in ('0', 'false', 'no'):
+		app.logger.warning("OIDC: TLS verification towards the identity provider is DISABLED")
+		return False
+	if os.environ.get('REQUESTS_CA_BUNDLE') or os.environ.get('CURL_CA_BUNDLE'):
+		# requests lets these variables take precedence over the per-session setting below
+		app.logger.warning("OIDC: REQUESTS_CA_BUNDLE/CURL_CA_BUNDLE is set and overrides FLOWCASE_OIDC_CA_BUNDLE")
+	ca_bundle = os.environ.get('FLOWCASE_OIDC_CA_BUNDLE')
+	if ca_bundle:
+		if not os.path.isfile(ca_bundle):
+			raise RuntimeError(f"FLOWCASE_OIDC_CA_BUNDLE points to a missing file: {ca_bundle}")
+		return ca_bundle
+	return True
 
 
 def init_oidc(app):
@@ -58,6 +78,7 @@ def init_oidc(app):
 		client_kwargs={
 			'scope': os.environ.get('FLOWCASE_OIDC_SCOPES', 'openid profile email'),
 			'code_challenge_method': 'S256',  # PKCE
+			'verify': _tls_verify(app),       # used for discovery, token, JWKS and userinfo calls
 		},
 	)
 	app.register_blueprint(oidc_bp, url_prefix='/auth/oidc')
