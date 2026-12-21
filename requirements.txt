@@ -8,3 +8,5 @@ psutil==7.2.2
 pycryptodome==4.3.0
 gunicorn==26.2.0
 requests==2.34.2
+kubernetes
+authlib==1.9.11

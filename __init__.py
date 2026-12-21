@@ -35,6 +35,10 @@ def create_app(config=None):
 	app.register_blueprint(admin_bp, url_prefix='/api/admin')
 	app.register_blueprint(droplet_bp)
 	
+	# Optional OpenID Connect login (only active when FLOWCASE_OIDC_* variables are set)
+	from routes.oidc import init_oidc
+	init_oidc(app)
+	
 	@app.errorhandler(404)
 	def page_not_found(e):
 		from flask import render_template
@@ -46,4 +50,4 @@ def initialize_database_and_setup():
 	db.create_all()
 	from utils.setup import initialize_app
 	from flask import current_app
-	initialize_app(current_app) 
+	initialize_app(current_app)
