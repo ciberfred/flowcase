@@ -5,7 +5,6 @@
 # global values
 host: flowcase
 domain: local.pri
-adminEmail: admin@local.pri
 
 storage: 1Gi
 
@@ -24,6 +23,7 @@ flowcase:
     rdp_tz: "Europe/Paris"
     rdp_keyboard_layout: "fr-fr-azerty" # en-us-qwerty
 
+# authentik part values
 authentik:
   image:
     repository: ghcr.io/goauthentik/server
@@ -32,6 +32,7 @@ authentik:
     type: ClusterIP
     port: 9000 # only for http
   secretkey: changeme
+ adminEmail: admin@local.pri
 
 database:
   host: flowcase-db
@@ -45,4 +46,3 @@ database:
   service:
     type: ClusterIP
     port: 5432
-
