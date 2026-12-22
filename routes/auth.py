@@ -142,7 +142,22 @@ def index():
 	# Check for external identity login first
 	if check_external_identity():
 		return redirect(url_for('auth.dashboard'))
-	
+	if current_user.is_authenticated:
+		return redirect(url_for('auth.dashboard'))
+
+	error = session.pop('error', None)
+
+	# Send users straight to the identity provider, unless a login just failed
+	# (showing the error avoids a redirect loop when SSO itself is failing)
+	from routes.oidc import oidc_enabled, oidc_auto_redirect
+	if oidc_enabled() and oidc_auto_redirect() and not error:
+		return redirect(url_for('oidc.login'))
+
+	return render_template('login.html', error=error)
+
+@auth_bp.route('/login/local', methods=['GET'])
+def local_login():
+	"""Local account login page, always reachable (e.g. for the default admin when SSO is the default)."""	
 	if current_user.is_authenticated:
 		return redirect(url_for('auth.dashboard'))
 	return render_template('login.html', error=session.pop('error', None))
@@ -195,7 +210,8 @@ def login():
 		return redirect(url_for('auth.dashboard'))
 	else:
 		session['error'] = "Invalid username or password."
-		return redirect(url_for('auth.index'))
+		# Back to the local form, not the index (which may redirect to SSO)
+		return redirect(url_for('auth.local_login'))
 
 @auth_bp.route('/account/password', methods=['GET', 'POST'])
 @login_required
@@ -248,7 +264,7 @@ def logout():
 	from routes.oidc import oidc_logout_url
 	idp_logout = oidc_logout_url(url_for('auth.index', _external=True))
 	logout_user()
-	
+
 	if idp_logout:
 		# Also end the session at the OIDC identity provider
 		response = make_response(redirect(idp_logout))
@@ -261,7 +277,7 @@ def logout():
 	else:
 		# Use default logout behavior
 		response = make_response(redirect(url_for('auth.index')))
-	
+
 	return response
 
 @auth_bp.route('/droplet_connect/<string:instance_id>', methods=['GET'])
