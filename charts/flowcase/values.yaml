@@ -32,7 +32,7 @@ authentik:
     type: ClusterIP
     port: 9000 # only for http
   secretkey: changeme
- adminEmail: admin@local.pri
+  adminEmail: admin@local.pri
 
 database:
   host: flowcase-db
