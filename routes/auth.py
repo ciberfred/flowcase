@@ -1,7 +1,7 @@
 import secrets
 import socket
 import os
-from flask import Blueprint, current_app, request, redirect, url_for, render_template, make_response, session, g, jsonify
+from flask import Blueprint, request, redirect, url_for, render_template, make_response, session, g, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy.sql import func
 from __init__ import db, bcrypt, login_manager
@@ -41,8 +41,7 @@ def before_request():
 		return redirect(url_for('auth.setup'))
 
 	# Skip authentication check for static files and certain endpoints
-	if request.endpoint and (request.endpoint.startswith('static') or
-							request.endpoint in ['auth.login', 'auth.logout']):
+	if request.endpoint and (request.endpoint.startswith('static') or request.endpoint in ['auth.login', 'auth.logout', 'oidc.login', 'oidc_callback']):
 		return
 	
 	# Only check external identity if user is not already authenticated
@@ -60,8 +59,8 @@ def before_request():
 		return redirect(url_for('auth.change_password'))
 
 @login_manager.user_loader
-def load_user(auth_token):
-	return User.query.filter_by(auth_token=auth_token).first()
+def load_user(user_id):
+	return User.query.get(user_id)
 
 def user_exists(username):
 	"""Check if a user exists"""
@@ -103,7 +102,6 @@ def from_traefik():
 
 def check_external_identity():
 	"""Check if external identity is enabled and log in the user if it is"""
-	# Anything a visitor can trigger without logging in goes to the container log only, so it cannot fill the database
 	ext_identity = None
 	auth_method = "unknown"
 	
@@ -113,13 +111,13 @@ def check_external_identity():
 		authentik_username = request.headers.get('X-Authentik-Username')
 		if authentik_username and not (from_nginx() and from_traefik()):
 			# Desktop containers share the network with this app and nginx, and nginx relays the header from any client
-			current_app.logger.warning("Ignoring X-Authentik-Username header: request did not come from Traefik through nginx")
+			log("WARNING", "Ignoring X-Authentik-Username header: request did not come from Traefik through nginx")
 			authentik_username = None
 		if authentik_username and authentik_username.strip():
 			ext_identity = authentik_username.strip()
 			auth_method = "Traefik + Authentik header"
 		else:
-			current_app.logger.warning("FLOWCASE_TRAEFIK_AUTHENTIK is enabled but X-Authentik-Username header is missing or empty")
+			log("WARNING", "FLOWCASE_TRAEFIK_AUTHENTIK is enabled but X-Authentik-Username header is missing or empty")
 			# Fall back to environment variable method
 			ext_identity = os.environ.get('FLOWCASE_EXT_USER')
 			if ext_identity:
@@ -155,7 +153,22 @@ def index():
 	# Check for external identity login first
 	if check_external_identity():
 		return redirect(url_for('auth.dashboard'))
-	
+	if current_user.is_authenticated:
+		return redirect(url_for('auth.dashboard'))
+
+	error = session.pop('error', None)
+
+	# Send users straight to the identity provider, unless a login just failed
+	# (showing the error avoids a redirect loop when SSO itself is failing)
+	from routes.oidc import oidc_enabled, oidc_auto_redirect
+	if oidc_enabled() and oidc_auto_redirect() and not error:
+		return redirect(url_for('oidc.login'))
+
+	return render_template('login.html', error=error)
+
+@auth_bp.route('/login/local', methods=['GET'])
+def local_login():
+	"""Local account login page, always reachable (e.g. for the default admin when SSO is the default)."""	
 	if current_user.is_authenticated:
 		return redirect(url_for('auth.dashboard'))
 	return render_template('login.html', error=session.pop('error', None))
@@ -202,14 +215,14 @@ def login():
 	remember = request.form.get('remember', False)
 	user = User.query.filter(func.lower(User.username) == func.lower(username)).first()
 	
-	if user and bcrypt.check_password_hash(user.password, password.encode()[:72]):
+	if user and bcrypt.check_password_hash(user.password, password):
 		login_user(user, remember=remember)
 
 		return redirect(url_for('auth.dashboard'))
 	else:
-		log("WARNING", f"Failed login for {username[:80]!r} from {request.remote_addr}")
 		session['error'] = "Invalid username or password."
-		return redirect(url_for('auth.index'))
+		# Back to the local form, not the index (which may redirect to SSO)
+		return redirect(url_for('auth.local_login'))
 
 @auth_bp.route('/account/password', methods=['GET', 'POST'])
 @login_required
@@ -222,7 +235,7 @@ def change_password():
 	if request.method == 'POST':
 		current_password = request.form.get('current_password', '')
 		new_password = request.form.get('new_password', '')
-		if not bcrypt.check_password_hash(current_user.password, current_password.encode()[:72]):
+		if not bcrypt.check_password_hash(current_user.password, current_password):
 			error = "Current password is incorrect."
 		elif password_error(new_password):
 			error = password_error(new_password)
@@ -233,10 +246,7 @@ def change_password():
 		else:
 			current_user.password = bcrypt.generate_password_hash(new_password).decode('utf-8')
 			current_user.force_password_reset = False
-			current_user.auth_token = generate_auth_token()
 			db.session.commit()
-			# Every other login has ended; keep this one
-			login_user(User.query.get(current_user.id), remember='remember_token' in request.cookies)
 			log("INFO", f"User {current_user.username} changed their password")
 			return redirect(url_for('auth.dashboard'))
 
@@ -245,10 +255,32 @@ def change_password():
 @auth_bp.route('/logout', methods=['POST'])
 @login_required
 def logout():
+	# Destroy all running instances for this user before logging out
+	user_instances = DropletInstance.query.filter_by(user_id=current_user.id).all()
+	for instance in user_instances:
+		utils.docker.remove_instance_runtime(instance.id)
+		db.session.delete(instance)
+
+	if user_instances:
+		db.session.commit()
+		log("INFO", f"Cleaned up {len(user_instances)} instance(s) on logout for user {current_user.username}")
+		try:
+			if utils.docker.docker_client:
+				nginx_container = utils.docker.docker_client.containers.get("flowcase-nginx")
+				nginx_container.exec_run("nginx -s reload")
+		except Exception as e:
+			log("ERROR", f"Error reloading nginx after logout cleanup: {str(e)}")
+
+	# Read before logout_user(): the ID token is kept in the session
+	from routes.oidc import oidc_logout_url
+	idp_logout = oidc_logout_url(url_for('auth.index', _external=True))
 	logout_user()
-	
+
+	if idp_logout:
+		# Also end the session at the OIDC identity provider
+		response = make_response(redirect(idp_logout))
 	# Check if Traefik + Authentik is enabled
-	if os.environ.get('FLOWCASE_TRAEFIK_AUTHENTIK') == '1':
+	elif os.environ.get('FLOWCASE_TRAEFIK_AUTHENTIK') == '1':
 		# Redirect to Authentik logout URL
 		hostname = request.host.split(':')[0]
 		authentik_logout_url = f"https://authentik.{hostname}/flows/-/default/invalidation/"
@@ -256,19 +288,19 @@ def logout():
 	else:
 		# Use default logout behavior
 		response = make_response(redirect(url_for('auth.index')))
-	
+
 	return response
 
 @auth_bp.route('/droplet_connect/<string:instance_id>', methods=['GET'])
 def droplet_connect(instance_id):
 	"""
 	nginx auth_request target for /desktop/<instance_id>/...
-	Allows only the instance owner, using the normal login session.
+	Allows the instance owner (or someone who can edit instances) using the normal login session.
 	"""
 	from utils.permissions import can_access_instance
 
 	if not current_user.is_authenticated:
-		current_app.logger.warning(f"Droplet connection denied for instance {instance_id}: no logged-in session on the request")
+		log("WARNING", f"Droplet connection denied for instance {instance_id}: no logged-in session on the request")
 		return make_response("", 401)
 
 	instance = DropletInstance.query.filter_by(id=instance_id).first()
@@ -281,7 +313,7 @@ def droplet_connect(instance_id):
 @auth_bp.route('/droplet_connect', methods=['GET'])
 def droplet_connect_legacy():
 	"""Instances created before per-instance auth still call this path; they must be recreated"""
-	current_app.logger.warning("Droplet connection denied: this instance's nginx config is outdated, destroy it and start a new one")
+	log("WARNING", "Droplet connection denied: this instance's nginx config is outdated, destroy it and start a new one")
 	return make_response("", 401)
 
 def generate_auth_token() -> str:
