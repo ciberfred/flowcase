@@ -36,25 +36,15 @@
 
 ## Installation
 
-### Automatic Installation:
-**Windows (PowerShell):**
-```powershell
-.\install.ps1
-```
-
-**Linux/Mac:**
 ```bash
-chmod +x install.sh
-./install.sh
-```
-
-### Manual Installation:
-
-```bash
+mkdir flowcase
+curl -fLO https://raw.githubusercontent.com/flowcase/flowcase/main/docker-compose.yml
 git clone https://github.com/flowcase/flowcase.git
 cd flowcase
 docker compose up -d
 ```
+
+In Windows PowerShell, type `curl.exe` instead of `curl`
 
 Open `http://localhost`. On first visit Flowcase asks you to create the admin account. If you want to use another port, use `FLOWCASE_PORT=8080 docker compose up -d`.
 
@@ -72,7 +62,7 @@ Images download in the background; give them a few minutes.
 
 - Flowcase mounts the Docker socket, so treat the host as trusted-only.
 - For SSO and built-in HTTPS see [docs/authentik.md](docs/authentik.md)
-  (Traefik + Authentik, optional) and the checklist in [SETUP.md](SETUP.md#production-deployment).
+  (Traefik + Authentik, optional) and the checklist in [SETUP.md](docs/SETUP.md#production-deployment).
 
 ## Production
 
