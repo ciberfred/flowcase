@@ -3,8 +3,11 @@ import subprocess
 import sys
 import multiprocessing
 import threading
+<<<<<<< HEAD
+=======
 import time
 import utils.docker
+>>>>>>> 9374a0c (kubernetes changes)
 
 DEBUG = os.environ.get('FLASK_DEBUG') == '1'
 
@@ -45,7 +48,8 @@ def on_starting(server):
 	from __init__ import db, initialize_database_and_setup
 	from config.config import configure_app
 	from flask import Flask
-	from utils.docker import cleanup_containers, init_docker, pull_images
+	from utils.docker import cleanup_containers, init_docker
+	from utils.background import loop
 
 
 	temp_app = Flask(__name__)
@@ -58,6 +62,10 @@ def on_starting(server):
 	
 	cleanup_containers(temp_app)
 	
+<<<<<<< HEAD
+	thread = threading.Thread(target=loop, args=(temp_app,), daemon=True)
+	thread.start()
+=======
 	# start background thread for periodic image checks
 	def pull_images_worker():
 		import utils.settings
@@ -76,4 +84,5 @@ def on_starting(server):
 	if not utils.docker.ink8s:
 		thread = threading.Thread(target=pull_images_worker, daemon=True)
 		thread.start()
+>>>>>>> 9374a0c (kubernetes changes)
 

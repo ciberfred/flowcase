@@ -2,14 +2,12 @@ import os
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
 from flask_bcrypt import Bcrypt
 from flask_login import LoginManager
 
 __version__ = "develop"
 
 db = SQLAlchemy()
-migrate = Migrate()
 bcrypt = Bcrypt()
 login_manager = LoginManager()
 login_manager.login_view = '/'
@@ -22,7 +20,6 @@ def create_app(config=None):
 	
 	app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
 	db.init_app(app)
-	migrate.init_app(app, db)
 	bcrypt.init_app(app)
 	login_manager.init_app(app)
 	
@@ -35,9 +32,16 @@ def create_app(config=None):
 	app.register_blueprint(admin_bp, url_prefix='/api/admin')
 	app.register_blueprint(droplet_bp)
 	
+<<<<<<< HEAD
+	@app.context_processor
+	def theme():
+		from utils.settings import theme_tint
+		return {"theme_tint": theme_tint()}
+=======
 	# Optional OpenID Connect login (only active when FLOWCASE_OIDC_* variables are set)
 	from routes.oidc import init_oidc
 	init_oidc(app)
+>>>>>>> 9374a0c (kubernetes changes)
 	
 	@app.errorhandler(404)
 	def page_not_found(e):
